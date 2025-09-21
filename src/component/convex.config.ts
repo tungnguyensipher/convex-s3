@@ -1,7 +1,7 @@
 import { defineComponent } from "convex/server";
 import actionRetrier from "@convex-dev/action-retrier/convex.config";
 
-const component = defineComponent("r2");
+const component = defineComponent("objectStorage");
 
 component.use(actionRetrier);
 

@@ -1,14 +1,14 @@
-# Convex R2 Component
+# Convex Object Storage Component
 
-[![npm version](https://badge.fury.io/js/@convex-dev%2Fr2.svg)](https://badge.fury.io/js/@convex-dev%2Fr2)
+[![npm version](https://badge.fury.io/js/@convex-dev%2Fobject-storage.svg)](https://badge.fury.io/js/@convex-dev%2Fobject-storage)
 
 <!-- START: Include on https://convex.dev/components -->
 
-Store and serve files with Cloudflare R2.
+Store and serve files with **Cloudflare R2** or **AWS S3**.
 
 ```ts
-// or @convex-dev/r2/svelte for Svelte!
-import { useUploadFile } from "@convex-dev/r2/react";
+// Works with both R2 and S3!
+import { useUploadFile } from "@convex-dev/object-storage/react";
 
 // Upload files from React
 const uploadFile = useUploadFile(api.example);
@@ -16,7 +16,7 @@ const uploadFile = useUploadFile(api.example);
 const key = await uploadFile(file);
 
 // Access files on the server
-const url = await r2.getUrl(key);
+const url = await storage.getUrl(key);
 const response = await fetch(url);
 ```
 
@@ -24,12 +24,12 @@ const response = await fetch(url);
 
 ## Prerequisites
 
-### Cloudflare Account
+Choose your provider and follow the setup instructions:
+
+### Option A: Cloudflare R2
 
 - [Create a Cloudflare account](https://cloudflare.com)
 - [Create an R2 bucket](https://developers.cloudflare.com/r2/buckets/create-buckets/)
-- Set the bucket name as an environment variable `R2_BUCKET` in your Convex
-  deployment
 - [Add a CORS policy](https://developers.cloudflare.com/r2/buckets/cors/#add-cors-policies-from-the-dashboard) to the bucket allowing GET and PUT requests from your
   Convex app. You can also use '\*' to allow all origins (use with caution).
   ```json
@@ -50,11 +50,15 @@ const response = await fetch(url);
   - Under **Specify bucket**, select the bucket you created above
   - Optionally change TTL
   - Click **Create API Token**
-- On the next screen you'll be provided with four values that you'll need later:
-  - **Token Value**: `R2_TOKEN`
-  - **Access Key ID**: `R2_ACCESS_KEY_ID`
-  - **Secret Access Key**: `R2_SECRET_ACCESS_KEY`
-  - **Endpoint**: `R2_ENDPOINT`
+- On the next screen you'll be provided with values you'll need for environment variables
+
+### Option B: AWS S3
+
+- [Create an AWS account](https://aws.amazon.com)
+- [Create an S3 bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/creating-bucket.html)
+- [Configure CORS](https://docs.aws.amazon.com/AmazonS3/latest/userguide/enabling-cors-examples.html) on your bucket to allow uploads from your Convex app
+- [Create IAM credentials](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html) with S3 permissions for your bucket
+- Get your bucket name, region, access key ID, and secret access key
 
 ### Convex App
 
@@ -64,8 +68,8 @@ You'll need a Convex App to use the component. Follow any of the [Convex quickst
 
 Install the component package:
 
-```ts
-npm install @convex-dev/r2
+```sh
+npm install @convex-dev/object-storage
 ```
 
 Create a `convex.config.ts` file in your app's `convex/` folder and install the component by calling `use`:
@@ -73,46 +77,56 @@ Create a `convex.config.ts` file in your app's `convex/` folder and install the 
 ```ts
 // convex/convex.config.ts
 import { defineApp } from "convex/server";
-import r2 from "@convex-dev/r2/convex.config";
+import objectStorage from "@convex-dev/object-storage/convex.config";
 
 const app = defineApp();
-app.use(r2);
+app.use(objectStorage);
 
 export default app;
 ```
 
-Set your API credentials using the values you recorded earlier:
+## Configuration
+
+Set your credentials using environment variables. The component supports multiple prefixes:
+
+### For Cloudflare R2:
 
 ```sh
-npx convex env set R2_TOKEN xxxxx
-npx convex env set R2_ACCESS_KEY_ID xxxxx
-npx convex env set R2_SECRET_ACCESS_KEY xxxxx
-npx convex env set R2_ENDPOINT xxxxx
-npx convex env set R2_BUCKET xxxxx
+npx convex env set R2_BUCKET your-bucket-name
+npx convex env set R2_ENDPOINT https://your-account-id.r2.cloudflarestorage.com
+npx convex env set R2_ACCESS_KEY_ID your-access-key-id
+npx convex env set R2_SECRET_ACCESS_KEY your-secret-access-key
 ```
 
-Note: All of these values can also be supplied as the second argument to `R2`.
-This enables storing values in multiple buckets using the same component.
-It also enables dynamically setting the values at runtime.
+### For AWS S3:
+
+```sh
+npx convex env set S3_BUCKET your-bucket-name
+npx convex env set S3_REGION us-east-1
+npx convex env set S3_ACCESS_KEY_ID your-access-key-id
+npx convex env set S3_SECRET_ACCESS_KEY your-secret-access-key
+```
+
+The component auto-detects the provider based on your environment variables, or you can specify it explicitly in code.
 
 ## Uploading files
 
-File uploads to R2 typically use signed urls. The R2 component provides hooks for React and Svelte that handle the entire upload process:
+File uploads to object storage typically use signed urls. The component provides hooks for React and Svelte that handle the entire upload process:
 
 - generates the signed url
-- uploads the file to R2
+- uploads the file to your storage provider (R2 or S3)
 - stores the file's metadata in your Convex database
 
-1. Instantiate a R2 component client in a file in your app's `convex/` folder:
+1. Instantiate an object storage client in a file in your app's `convex/` folder:
 
    ```ts
    // convex/example.ts
-   import { R2 } from "@convex-dev/r2";
+   import { ObjectStorage } from "@convex-dev/object-storage";
    import { components } from "./_generated/api";
 
-   export const r2 = new R2(components.r2);
+   export const storage = new ObjectStorage(components.objectStorage);
 
-   export const { generateUploadUrl, syncMetadata } = r2.clientApi({
+   export const { generateUploadUrl, syncMetadata } = storage.clientApi({
      checkUpload: async (ctx, bucket) => {
        // const user = await userFromAuth(ctx);
        // ...validate that the user can upload to this bucket
@@ -136,11 +150,11 @@ File uploads to R2 typically use signed urls. The R2 component provides hooks fo
    import { FormEvent, useRef, useState } from "react";
    import { useAction } from "convex/react";
    import { api } from "../convex/_generated/api";
-   import { useUploadFile } from "@convex-dev/r2/react";
+   import { useUploadFile } from "@convex-dev/object-storage/react";
 
    export default function App() {
      // Passing the entire api exported from `convex/example.ts` to the hook.
-     // This must include `generateUploadUrl` and `syncMetadata` from the r2 client api.
+     // This must include `generateUploadUrl` and `syncMetadata` from the storage client api.
      const uploadFile = useUploadFile(api.example);
      const imageInput = useRef<HTMLInputElement>(null);
      const [selectedImage, setSelectedImage] = useState<File | null>(null);
@@ -148,7 +162,7 @@ File uploads to R2 typically use signed urls. The R2 component provides hooks fo
      async function handleUpload(event: FormEvent) {
        event.preventDefault();
 
-       // The file is uploaded to R2, metadata is synced to the database, and the
+       // The file is uploaded to object storage, metadata is synced to the database, and the
        // key of the newly created object is returned.
        await uploadFile(selectedImage!);
        setSelectedImage(null);
@@ -177,7 +191,7 @@ File uploads to R2 typically use signed urls. The R2 component provides hooks fo
 
    ```svelte
    <script lang="ts">
-      import { useUploadFile } from "@convex-dev/r2/svelte";
+      import { useUploadFile } from "@convex-dev/object-storage/svelte";
       import { api } from "../convex/_generated/api";
 
       const uploadFile = useUploadFile(api.example);
@@ -209,19 +223,19 @@ File uploads to R2 typically use signed urls. The R2 component provides hooks fo
 
 ### Using a custom object key
 
-The `r2.generateUploadUrl` function generates a uuid to use as the object key by
+The `storage.generateUploadUrl` function generates a uuid to use as the object key by
 default, but a custom key can be provided if desired. Note: the `generateUploadUrl`
-function returned by `r2.clientApi` does not accept a custom key, as that
+function returned by `storage.clientApi` does not accept a custom key, as that
 function is a mutation to be called from the client side and you don't want your
 client defining your object keys. Providing a custom key requires making your
-own mutation that calls the `generateUploadUrl` method of the `r2` instance.
+own mutation that calls the `generateUploadUrl` method of the `storage` instance.
 
 ```ts
 // convex/example.ts
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 import { components } from "./_generated/api";
 
-export const r2 = new R2(components.r2);
+export const storage = new ObjectStorage(components.objectStorage);
 
 // A custom mutation that creates a key from the user id and a uuid. If the key
 // already exists, the mutation will fail.
@@ -234,21 +248,21 @@ export const generateUploadUrlWithCustomKey = mutation({
       throw new Error("User not found");
     }
     const key = `${currentUser.id}.${crypto.randomUUID()}`;
-    return r2.generateUploadUrl(key);
+    return storage.generateUploadUrl(key);
   },
 });
 ```
 
 ## Storing Files from Actions
 
-Files can be stored in R2 directly from actions using the `r2.store` method. This is useful when you need to store files that are generated or downloaded on the server side.
+Files can be stored in object storage directly from actions using the `storage.store` method. This is useful when you need to store files that are generated or downloaded on the server side.
 
 ```ts
 // convex/example.ts
 import { internalAction } from "./_generated/server";
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
 export const store = internalAction({
   handler: async (ctx) => {
@@ -257,11 +271,11 @@ export const store = internalAction({
     const response = await fetch(url);
     const blob = await response.blob();
 
-    // This function call is the only required part, it uploads the blob to R2,
+    // This function call is the only required part, it uploads the blob to object storage,
     // syncs the metadata, and returns the key. The key is a uuid by default, but
     // an optional custom key can be provided in the options object. A MIME type
     // can also be provided, which will override the type inferred for blobs.
-    const key = await r2.store(ctx, blob, {
+    const key = await storage.store(ctx, blob, {
       key: "my-custom-key",
       type: "image/jpeg",
     });
@@ -274,28 +288,28 @@ export const store = internalAction({
 
 The `store` method:
 
-- Takes a `Blob`, `Buffer`, or `Uint8Array` and stores it in R2
+- Takes a `Blob`, `Buffer`, or `Uint8Array` and stores it in object storage
 - Syncs metadata to your Convex database
 - Returns the key that can be used to access the file later
 
 ## Serving Files
 
-Files stored in R2 can be served to your users by generating a URL pointing to a given file.
+Files stored in object storage can be served to your users by generating a URL pointing to a given file.
 
 ### Generating file URLs in queries
 
 The simplest way to serve files is to return URLs along with other data required by your app from queries and mutations.
 
-A file URL can be generated from a object key by the `r2.getUrl` function of the
-R2 component client.
+A file URL can be generated from a object key by the `storage.getUrl` function of the
+object storage component client.
 
 ```ts
 // convex/listMessages.ts
 import { components } from "./_generated/api";
 import { query } from "./_generated/server";
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
 export const list = query({
   args: {},
@@ -305,7 +319,7 @@ export const list = query({
     return Promise.all(
       messages.map(async (message) => ({
         ...message,
-        imageUrl: await r2.getUrl(
+        imageUrl: await storage.getUrl(
           message.imageKey,
           // Options object is optional, can be omitted
           {
@@ -330,44 +344,44 @@ function Image({ message }: { message: { url: string } }) {
 
 ## Deleting Files
 
-Files stored in R2 can be deleted from actions or mutations via the `r2.deleteObject` function, which accepts an object key.
+Files stored in object storage can be deleted from actions or mutations via the `storage.deleteObject` function, which accepts an object key.
 
 ```ts
 // convex/images.ts
 import { v } from "convex/values";
 import { mutation } from "./_generated/server";
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
 export const deleteObject = mutation({
   args: {
     key: v.string(),
   },
   handler: async (ctx, args) => {
-    return await r2.deleteObject(ctx, args.key);
+    return await storage.deleteObject(ctx, args.key);
   },
 });
 ```
 
 ## Accessing File Metadata
 
-File metadata of an R2 file can be accessed from actions via `r2.getMetadata`:
+File metadata can be accessed from actions via `storage.getMetadata`:
 
 ```ts
 // convex/images.ts
 import { v } from "convex/values";
 import { query } from "./_generated/server";
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
 export const getMetadata = query({
   args: {
     key: v.string(),
   },
   handler: async (ctx, args) => {
-    return await r2.getMetadata(args.key);
+    return await storage.getMetadata(ctx, args.key);
   },
 });
 ```
@@ -390,30 +404,21 @@ The returned document has the following fields:
 
 ### Listing and paginating metadata
 
-Metadata can be listed or paginated from actions via `r2.listMetadata` and `r2.pageMetadata`.
+Metadata can be listed from actions via `storage.listMetadata`.
 
 ```ts
 // convex/example.ts
 import { query } from "./_generated/server";
-import { R2 } from "@convex-dev/r2";
+import { ObjectStorage } from "@convex-dev/object-storage";
 
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
 export const list = query({
   args: {
     limit: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
-    return r2.listMetadata(ctx, args.limit);
-  },
-});
-
-export const page = query({
-  args: {
-    paginationOpts: paginationOptsValidator,
-  },
-  handler: async (ctx, args) => {
-    return r2.pageMetadata(ctx, args.paginationOpts);
+    return storage.listMetadata(ctx, args.limit);
   },
 });
 ```
@@ -424,19 +429,19 @@ The `onSyncMetadata` callback can be used to run a mutation after every metadata
 sync. The `useUploadFile` hook syncs metadata after every upload, so this
 function will run each time as well.
 
-Because this runs after metadata sync, the `r2.getMetadata` can be used to
+Because this runs after metadata sync, the `storage.getMetadata` can be used to
 access the metadata of the newly uploaded file.
 
 ```ts
 // convex/example.ts
-import { R2, type R2Callbacks } from "@convex-dev/r2";
+import { ObjectStorage, type ObjectStorageCallbacks } from "@convex-dev/object-storage";
 import { components } from "./_generated/api";
 
-export const r2 = new R2(components.r2);
+export const storage = new ObjectStorage(components.objectStorage);
 
-const callbacks: R2Callbacks = internal.example;
+const callbacks: ObjectStorageCallbacks = internal.example;
 
-export const { generateUploadUrl, syncMetadata, onSyncMetadata } = r2.clientApi(
+export const { generateUploadUrl, syncMetadata, onSyncMetadata } = storage.clientApi(
   {
     // Pass the functions from this file back into the component.
     // Technically only an object with `onSyncMetadata` is required, the recommended
@@ -445,9 +450,9 @@ export const { generateUploadUrl, syncMetadata, onSyncMetadata } = r2.clientApi(
 
     onSyncMetadata: async (ctx, args) => {
       // args: { bucket: string; key: string; isNew: boolean }
-      // args.isNew is true if the key did not previously exist in your Convex R2
+      // args.isNew is true if the key did not previously exist in your Convex
       // metadata table
-      const metadata = await r2.getMetadata(ctx, args.key);
+      const metadata = await storage.getMetadata(ctx, args.key);
       // log metadata of synced object
       console.log("metadata", metadata);
     },

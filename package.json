@@ -1,6 +1,6 @@
 {
-  "name": "@convex-dev/r2",
-  "description": "A R2 component for Convex.",
+  "name": "@convex-dev/object-storage",
+  "description": "An object storage component for Convex supporting R2 and S3.",
   "repository": "github:get-convex/r2",
   "homepage": "https://github.com/get-convex/r2#readme",
   "bugs": {
@@ -11,7 +11,12 @@
   "license": "Apache-2.0",
   "keywords": [
     "convex",
-    "component"
+    "component",
+    "object-storage",
+    "s3",
+    "r2",
+    "cloudflare",
+    "aws"
   ],
   "type": "module",
   "scripts": {
@@ -22,10 +27,7 @@
     "typecheck": "tsc --noEmit",
     "prepare": "npm run build",
     "prepack": "node node10stubs.mjs",
-    "postpack": "node node10stubs.mjs --cleanup",
-    "test": "vitest run",
-    "test:debug": "vitest --inspect-brk --no-file-parallelism",
-    "test:coverage": "vitest run --coverage --coverage.reporter=text"
+    "postpack": "node node10stubs.mjs --cleanup"
   },
   "files": [
     "dist",
@@ -93,7 +95,7 @@
     "eslint": "^9.9.1",
     "globals": "^15.9.0",
     "prettier": "3.2.5",
-    "typescript": "~5.0.3",
+    "typescript": "~5.8.0",
     "typescript-eslint": "^8.4.0",
     "vitest": "^3.2.4"
   },
@@ -101,10 +103,10 @@
   "types": "./dist/commonjs/client/index.d.ts",
   "module": "./dist/esm/client/index.js",
   "dependencies": {
-    "@aws-sdk/client-s3": "3.726.1",
-    "@aws-sdk/s3-request-presigner": "^3.693.0",
+    "@aws-sdk/client-s3": "^3.726.1",
+    "@aws-sdk/s3-request-presigner": "^3.726.1",
     "@convex-dev/action-retrier": "^0.2.1",
-    "convex-helpers": "^0.1.67",
+    "convex-helpers": "^0.1.104",
     "file-type": "^20.4.1",
     "uuid": "^11.1.0"
   }

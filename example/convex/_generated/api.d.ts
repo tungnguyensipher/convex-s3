@@ -15,6 +15,7 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
+
 /**
  * A utility for referencing Convex functions in your app's API.
  *
@@ -38,7 +39,7 @@ export declare const internal: FilterApi<
 >;
 
 export declare const components: {
-  r2: {
+  objectStorage: {
     lib: {
       deleteMetadata: FunctionReference<
         "mutation",
@@ -52,8 +53,10 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint: string;
+          endpoint?: string;
           key: string;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
         },
         null
@@ -64,8 +67,10 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint: string;
+          endpoint?: string;
           key: string;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
         },
         null
@@ -76,8 +81,10 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint: string;
+          endpoint?: string;
           key: string;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
         },
         {
@@ -99,8 +106,10 @@ export declare const components: {
           accessKeyId: string;
           bucket: string;
           cursor?: string;
-          endpoint: string;
+          endpoint?: string;
           limit?: number;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
         },
         {
@@ -127,7 +136,9 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint: string;
+          endpoint?: string;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
           url: string;
         },
@@ -139,9 +150,11 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint: string;
+          endpoint?: string;
           key: string;
           onComplete?: string;
+          provider: "r2" | "s3";
+          region: string;
           secretAccessKey: string;
         },
         null

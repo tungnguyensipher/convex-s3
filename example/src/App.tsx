@@ -1,5 +1,5 @@
 import { api } from "../convex/_generated/api";
-import { useUploadFile } from "@convex-dev/r2/react";
+import { useUploadFile } from "../../src/react";
 import { Upload, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {

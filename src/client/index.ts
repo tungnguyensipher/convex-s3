@@ -12,21 +12,22 @@ import {
   paginationOptsValidator,
   queryGeneric,
 } from "convex/server";
-import { GenericId, Infer, v } from "convex/values";
+import { GenericId, v } from "convex/values";
 import { api } from "../component/_generated/api";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import {
-  createR2Client,
+  createObjectStorageClient,
   paginationReturnValidator,
-  r2ConfigValidator,
+  ObjectStorageConfig,
+  ObjectStorageProvider,
 } from "../shared";
 import schema from "../component/schema";
 import { v4 as uuidv4 } from "uuid";
 import { fileTypeFromBuffer } from "file-type";
 
-export type R2Callbacks = {
+export type ObjectStorageCallbacks = {
   onSyncMetadata?: FunctionReference<
     "mutation",
     "internal",
@@ -34,23 +35,62 @@ export type R2Callbacks = {
   >;
 };
 
-const parseConfig = (config: Infer<typeof r2ConfigValidator>) => {
-  const configVars: Record<keyof typeof config, string> = {
-    bucket: "R2_BUCKET",
-    endpoint: "R2_ENDPOINT",
-    accessKeyId: "R2_ACCESS_KEY_ID",
-    secretAccessKey: "R2_SECRET_ACCESS_KEY",
+const detectProviderFromEnv = (): ObjectStorageProvider | null => {
+  // Check for R2-specific env vars
+  if (process.env.R2_BUCKET || process.env.R2_ENDPOINT) {
+    return "r2";
+  }
+  // Check for S3-specific env vars
+  if (process.env.S3_BUCKET || process.env.S3_REGION) {
+    return "s3";
+  }
+
+  return null;
+};
+
+const parseConfig = (
+  config: Partial<ObjectStorageConfig> = {}
+): ObjectStorageConfig => {
+  const provider = config?.provider || detectProviderFromEnv() || "r2";
+
+  const configVars: Record<string, string> = {
+    bucket: `${provider.toUpperCase()}_BUCKET`,
+    accessKeyId: `${provider.toUpperCase()}_ACCESS_KEY_ID`,
+    secretAccessKey: `${provider.toUpperCase()}_SECRET_ACCESS_KEY`,
   };
+  if (provider === "r2") {
+    configVars.endpoint = `R2_ENDPOINT`;
+  }
+  if (provider === "s3") {
+    configVars.region = `S3_REGION`;
+  }
+
+  const getEnvValue = (key: string) =>
+    process.env[`${provider.toUpperCase()}_${key}`];
+
+  const parsedConfig: ObjectStorageConfig = {
+    provider,
+    bucket: config.bucket || getEnvValue("BUCKET")!,
+    accessKeyId: config.accessKeyId || getEnvValue("ACCESS_KEY_ID")!,
+    secretAccessKey:
+      config.secretAccessKey || getEnvValue("SECRET_ACCESS_KEY")!,
+    region:
+      config.region || (provider === "s3" ? getEnvValue("REGION")! : "auto"),
+    endpoint: config.endpoint || getEnvValue("ENDPOINT"),
+  };
+
   const missingEnvVars = Object.keys(configVars).filter(
-    (key) => !config[key as keyof typeof config]
+    (key) => !parsedConfig[key as keyof ObjectStorageConfig]
   );
+
   if (missingEnvVars.length > 0) {
     throw new Error(
-      `R2 configuration is missing required fields:\n` +
+      `${provider.toUpperCase()} configuration is missing required fields:\n` +
         `Missing: ${missingEnvVars.map((key) => configVars[key as keyof typeof configVars]).join(", ")}`
     );
   }
-  return config;
+
+  return parsedConfig;
 };
 
 const isNode = Boolean(process.execPath);
@@ -77,7 +117,7 @@ const parseFile = async (file: Uint8Array | Buffer | Blob) => {
 };
 
 export type ClientApi = ApiFromModules<{
-  client: ReturnType<R2["clientApi"]>;
+  client: ReturnType<ObjectStorage["clientApi"]>;
 }>["client"];
 
 // e.g. `ctx` from a Convex mutation or action.
@@ -94,56 +134,45 @@ type RunActionCtx = {
   runMutation: GenericMutationCtx<GenericDataModel>["runMutation"];
 };
 
-export class R2 {
-  public readonly config: Infer<typeof r2ConfigValidator>;
-  public readonly r2: S3Client;
+export class ObjectStorage {
+  public readonly config: ObjectStorageConfig;
+  public readonly client: S3Client;
   /**
-   * Backend API for the R2 component.
+   * Backend API for the Object Storage component.
+   * Supports both Cloudflare R2 and AWS S3 providers.
    * Responsible for exposing the `client` API to the client, and having
    * convenience methods for interacting with the component from the backend.
    *
    * Typically used like:
    *
    * ```ts
-   * const r2 = new R2(components.r2);
+   * const storage = new ObjectStorage(components.r2);
    * export const {
    * ... // see {@link clientApi} docstring for details
-   * } = r2.clientApi({...});
+   * } = storage.clientApi({...});
    * ```
    *
    * @param component - Generally `components.r2` from
    * `./_generated/api` once you've configured it in `convex.config.ts`.
    * @param options - Optional config object, most properties usually set via
-   * environment variables.
-   *   - `R2_BUCKET` - The bucket to use for the R2 component.
-   *   - `R2_ENDPOINT` - The endpoint to use for the R2 component.
-   *   - `R2_ACCESS_KEY_ID` - The access key ID to use for the R2 component.
-   *   - `R2_SECRET_ACCESS_KEY` - The secret access key to use for the R2 component.
+   * environment variables. Supports R2_, S3_, or OBJECT_STORE_ prefixes:
+   *   - R2: R2_BUCKET, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+   *   - S3: S3_BUCKET, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_ENDPOINT (optional)
+   *   - Generic: OBJECT_STORE_BUCKET, OBJECT_STORE_ENDPOINT/REGION, OBJECT_STORE_ACCESS_KEY_ID, OBJECT_STORE_SECRET_ACCESS_KEY
+   *   - `provider` - Explicitly set provider ("r2" or "s3"), otherwise auto-detected
    *   - `defaultBatchSize` - The default batch size to use for pagination.
    */
   constructor(
     public component: UseApi<typeof api>,
-    public options: {
-      R2_BUCKET?: string;
-      R2_ENDPOINT?: string;
-      R2_ACCESS_KEY_ID?: string;
-      R2_SECRET_ACCESS_KEY?: string;
-      defaultBatchSize?: number;
-    } = {}
+    public options?: Partial<ObjectStorageConfig>
   ) {
-    this.config = {
-      bucket: options?.R2_BUCKET ?? process.env.R2_BUCKET!,
-      endpoint: options?.R2_ENDPOINT ?? process.env.R2_ENDPOINT!,
-      accessKeyId: options?.R2_ACCESS_KEY_ID ?? process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey:
-        options?.R2_SECRET_ACCESS_KEY ?? process.env.R2_SECRET_ACCESS_KEY!,
-    };
-    this.r2 = createR2Client(parseConfig(this.config));
+    this.config = parseConfig(options);
+    this.client = createObjectStorageClient(this.config);
   }
   /**
-   * Get a signed URL for serving an object from R2.
+   * Get a signed URL for serving an object from storage.
    *
-   * @param key - The R2 object key.
+   * @param key - The object key.
    * @param options - Optional config object.
    *   - `expiresIn` - The number of seconds until the URL expires (default: 900, max: 604800 for 7 days).
    * @returns A promise that resolves to a signed URL for the object.
@@ -151,39 +180,38 @@ export class R2 {
   async getUrl(key: string, options: { expiresIn?: number } = {}) {
     const { expiresIn = 900 } = options;
     return await getSignedUrl(
-      this.r2,
+      this.client,
       new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
       { expiresIn }
     );
   }
   /**
-   * Generate a signed URL for uploading an object to R2.
+   * Generate a signed URL for uploading an object to storage.
    *
-   * @param customKey (optional) - A custom R2 object key to use. Must be unique.
+   * @param customKey (optional) - A custom object key to use. Must be unique.
    * @returns A promise that resolves to an object with the following fields:
-   *   - `key` - The R2 object key.
+   *   - `key` - The object key.
    *   - `url` - A signed URL for uploading the object.
    */
   async generateUploadUrl(customKey?: string) {
     const key = customKey || crypto.randomUUID();
     const url = await getSignedUrl(
-      this.r2,
+      this.client,
       new PutObjectCommand({ Bucket: this.config.bucket, Key: key })
     );
     return { key, url };
   }
 
   /**
-   * Store a blob in R2 and sync the metadata to Convex.
+   * Store a blob in object storage and sync the metadata to Convex.
    *
    * @param ctx - A Convex action context.
    * @param blob - The blob to store.
    * @param opts - Optional config object.
-   *   - `key` - A custom R2 object key to use (uuid if not provided).
+   *   - `key` - A custom object key to use (uuid if not provided).
    *   - `type` - The MIME type of the blob (will be inferred if not provided).
    * @returns A promise that resolves to the key of the stored object.
    */
-
   async store(
     ctx: RunActionCtx,
     file: Uint8Array | Buffer | Blob,
@@ -217,7 +245,7 @@ export class R2 {
       Body: parsedFile,
       ContentType: opts.type || fileType,
     });
-    await this.r2.send(command);
+    await this.client.send(command);
     await ctx.runAction(this.component.lib.syncMetadata, {
       key: key,
       ...this.config,
@@ -226,10 +254,10 @@ export class R2 {
   }
 
   /**
-   * Retrieve R2 object metadata and store in Convex.
+   * Retrieve object metadata and store in Convex.
    *
    * @param ctx - A Convex action context.
-   * @param key - The R2 object key.
+   * @param key - The object key.
    * @returns A promise that resolves when the metadata is synced.
    */
   async syncMetadata(ctx: RunActionCtx, key: string) {
@@ -239,10 +267,10 @@ export class R2 {
     });
   }
   /**
-   * Retrieve R2 object metadata from Convex.
+   * Retrieve object metadata from Convex.
    *
    * @param ctx - A Convex query context.
-   * @param key - The R2 object key.
+   * @param key - The object key.
    * @returns A promise that resolves to the metadata for the object.
    */
   async getMetadata(ctx: RunQueryCtx, key: string) {
@@ -266,10 +294,10 @@ export class R2 {
     });
   }
   /**
-   * Delete an object from R2.
+   * Delete an object from storage.
    *
    * @param ctx - A Convex action context.
-   * @param key - The R2 object key.
+   * @param key - The object key.
    * @returns A promise that resolves when the object is deleted.
    */
   async deleteObject(ctx: RunMutationCtx, key: string) {
@@ -340,7 +368,7 @@ export class R2 {
       bucket: string,
       key: string
     ) => void | Promise<void>;
-    callbacks?: R2Callbacks;
+    callbacks?: ObjectStorageCallbacks;
   }) {
     return {
       /**

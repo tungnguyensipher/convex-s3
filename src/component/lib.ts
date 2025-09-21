@@ -9,9 +9,9 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import {
-  createR2Client,
+  createObjectStorageClient,
   paginationReturnValidator,
-  r2ConfigValidator,
+  vObjectStorageConfig,
   withoutSystemFields,
 } from "../shared";
 import { api, components } from "./_generated/api";
@@ -19,25 +19,25 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { asyncMap } from "convex-helpers";
 import { paginator } from "convex-helpers/server/pagination";
 import { ActionRetrier } from "@convex-dev/action-retrier";
-import { R2Callbacks } from "../client";
+import { ObjectStorageCallbacks } from "../client";
 
 const DEFAULT_LIST_LIMIT = 100;
 const retrier = new ActionRetrier(components.actionRetrier);
 
-const getUrl = async (r2: S3Client, bucket: string, key: string) => {
+const getUrl = async (client: S3Client, bucket: string, key: string) => {
   return await getSignedUrl(
-    r2,
+    client,
     new GetObjectCommand({ Bucket: bucket, Key: key })
   );
 };
 
 export const store = action({
   args: {
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
     url: v.string(),
   },
   handler: async (_ctx, args) => {
-    const r2 = createR2Client(args);
+    const client = createObjectStorageClient(args);
     const response = await fetch(args.url);
     const blob = await response.blob();
     const key = crypto.randomUUID();
@@ -47,7 +47,7 @@ export const store = action({
       Body: blob,
       ContentType: response.headers.get("Content-Type") ?? undefined,
     });
-    await r2.send(command);
+    await client.send(command);
     return key;
   },
 });
@@ -55,7 +55,7 @@ export const store = action({
 export const getMetadata = query({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
   },
   returns: v.union(
     v.object({
@@ -66,8 +66,8 @@ export const getMetadata = query({
     v.null()
   ),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
-    const r2 = createR2Client(r2Config);
+    const { key, ...config } = args;
+    const client = createObjectStorageClient(config);
     const metadata = await ctx.db
       .query("metadata")
       .withIndex("bucket_key", (q) =>
@@ -79,7 +79,7 @@ export const getMetadata = query({
     }
     return {
       ...withoutSystemFields(metadata),
-      url: await getUrl(r2, r2Config.bucket, key),
+      url: await getUrl(client, config.bucket, key),
       bucketLink: metadata.link.replace(/\/objects\/.*\/details$/, ""),
     };
   },
@@ -89,7 +89,7 @@ export const listMetadata = query({
   args: {
     limit: v.optional(v.number()),
     cursor: v.optional(v.string()),
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
   },
   returns: paginationReturnValidator(
     v.object({
@@ -99,11 +99,11 @@ export const listMetadata = query({
     })
   ),
   handler: async (ctx, args) => {
-    const { limit, cursor, ...r2Config } = args;
-    const r2 = createR2Client(r2Config);
+    const { limit, cursor, ...config } = args;
+    const client = createObjectStorageClient(config);
     const results = await paginator(ctx.db, schema)
       .query("metadata")
-      .withIndex("bucket", (q) => q.eq("bucket", r2Config.bucket))
+      .withIndex("bucket", (q) => q.eq("bucket", config.bucket))
       .paginate({
         numItems: limit ?? DEFAULT_LIST_LIMIT,
         cursor: cursor ?? null,
@@ -112,7 +112,7 @@ export const listMetadata = query({
       ...results,
       page: await asyncMap(results.page, async (doc) => ({
         ...withoutSystemFields(doc),
-        url: await getUrl(r2, r2Config.bucket, doc.key),
+        url: await getUrl(client, config.bucket, doc.key),
         bucketLink: doc.link.replace(/\/objects\/.*$/, ""),
       })),
     };
@@ -158,34 +158,40 @@ export const syncMetadata = action({
   args: {
     key: v.string(),
     onComplete: v.optional(v.string()),
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
-    const r2 = createR2Client(r2Config);
+    const { key, ...config } = args;
+    const client = createObjectStorageClient(config);
     const command = new HeadObjectCommand({
-      Bucket: r2Config.bucket,
+      Bucket: config.bucket,
       Key: key,
     });
-    const response = await r2.send(command);
+    const response = await client.send(command);
 
-    const accountId = /\/{2}([^/.]+)\./.exec(r2Config.endpoint)?.[1] ?? "";
-    const link = `https://dash.cloudflare.com/${accountId}/r2/default/buckets/${r2Config.bucket}/objects/${key}/details`;
+    let link: string;
+    if (config.provider === "r2") {
+      const accountId = /\/{2}([^/.]+)\./.exec(config.endpoint!)?.[1] ?? "";
+      link = `https://dash.cloudflare.com/${accountId}/r2/default/buckets/${config.bucket}/objects/${key}/details`;
+    } else {
+      link = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${key}`;
+    }
     const { isNew } = await ctx.runMutation(api.lib.upsertMetadata, {
       key,
       lastModified: response.LastModified?.toISOString() ?? "",
       contentType: response.ContentType,
       size: response.ContentLength,
       sha256: response.ChecksumSHA256,
-      bucket: r2Config.bucket,
+      bucket: config.bucket,
       link,
     });
-    const onComplete = args.onComplete as R2Callbacks["onSyncMetadata"];
+    const onComplete =
+      args.onComplete as ObjectStorageCallbacks["onSyncMetadata"];
     if (onComplete) {
       await ctx.runMutation(onComplete, {
         key,
-        bucket: r2Config.bucket,
+        bucket: config.bucket,
         isNew,
       });
     }
@@ -214,22 +220,20 @@ export const deleteMetadata = mutation({
 export const deleteR2Object = action({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const { key, ...r2Config } = args;
-    const r2 = createR2Client(r2Config);
-    await r2.send(
-      new DeleteObjectCommand({ Bucket: r2Config.bucket, Key: key })
-    );
+    const { key, ...config } = args;
+    const client = createObjectStorageClient(config);
+    await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
   },
 });
 
 export const deleteObject = mutation({
   args: {
     key: v.string(),
-    ...r2ConfigValidator.fields,
+    ...vObjectStorageConfig.fields,
   },
   returns: v.null(),
   handler: async (ctx, args) => {

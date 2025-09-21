@@ -1,11 +1,11 @@
 import { v } from "convex/values";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { components, internal } from "./_generated/api";
-import { R2, R2Callbacks } from "@convex-dev/r2";
+import { ObjectStorage, ObjectStorageCallbacks } from "../../src/client";
 import { DataModel } from "./_generated/dataModel";
-const r2 = new R2(components.r2);
+const storage = new ObjectStorage(components.objectStorage);
 
-const callbacks: R2Callbacks = internal.example;
+const callbacks: ObjectStorageCallbacks = internal.example;
 
 export const {
   generateUploadUrl,
@@ -17,7 +17,7 @@ export const {
   listMetadata,
   deleteObject,
   onSyncMetadata,
-} = r2.clientApi<DataModel>({
+} = storage.clientApi<DataModel>({
   // The checkUpload callback is used for both `generateUploadUrl` and
   // `syncMetadata`.
   // In any of these checks, throw an error to reject the request.
@@ -67,7 +67,7 @@ export const {
   },
   onSyncMetadata: async (ctx, args) => {
     console.log("onSyncMetadata", args);
-    const metadata = await r2.getMetadata(ctx, args.key);
+    const metadata = await storage.getMetadata(ctx, args.key);
     console.log("metadata", metadata);
   },
   callbacks,
@@ -80,7 +80,7 @@ export const listImages = query({
     return Promise.all(
       images.map(async (image) => ({
         ...image,
-        url: await r2.getUrl(image.key),
+        url: await storage.getUrl(image.key),
       }))
     );
   },
@@ -103,7 +103,7 @@ export const insertImage = internalMutation({
     key: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.insert("images", { key: args.key, bucket: r2.config.bucket });
+    await ctx.db.insert("images", { key: args.key, bucket: storage.config.bucket });
   },
 });
 
@@ -116,9 +116,9 @@ export const generateAndStoreRandomImage = action({
     const url = "https://picsum.photos/200/300";
     const response = await fetch(url);
     const blob = await response.blob();
-    // This function call is the only required part, it uploads the blob to R2,
+    // This function call is the only required part, it uploads the blob to object storage,
     // syncs the metadata, and returns the key.
-    const key = await r2.store(ctx, blob);
+    const key = await storage.store(ctx, blob);
 
     await ctx.runMutation(internal.example.insertImage, { key });
   },
