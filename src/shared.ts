@@ -5,10 +5,10 @@ import { Doc, TableNames } from "./component/_generated/dataModel";
 export const vObjectStorageConfig = v.object({
   provider: v.union(v.literal("r2"), v.literal("s3")),
   bucket: v.string(),
+  region: v.string(),
+  endpoint: v.string(),
   accessKeyId: v.string(),
   secretAccessKey: v.string(),
-  region: v.string(),
-  endpoint: v.optional(v.string()),
 });
 
 export type ObjectStorageConfig = Infer<typeof vObjectStorageConfig>;

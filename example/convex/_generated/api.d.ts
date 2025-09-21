@@ -53,7 +53,7 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint?: string;
+          endpoint: string;
           key: string;
           provider: "r2" | "s3";
           region: string;
@@ -67,7 +67,7 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint?: string;
+          endpoint: string;
           key: string;
           provider: "r2" | "s3";
           region: string;
@@ -81,7 +81,7 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint?: string;
+          endpoint: string;
           key: string;
           provider: "r2" | "s3";
           region: string;
@@ -106,7 +106,7 @@ export declare const components: {
           accessKeyId: string;
           bucket: string;
           cursor?: string;
-          endpoint?: string;
+          endpoint: string;
           limit?: number;
           provider: "r2" | "s3";
           region: string;
@@ -136,7 +136,7 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint?: string;
+          endpoint: string;
           provider: "r2" | "s3";
           region: string;
           secretAccessKey: string;
@@ -150,7 +150,7 @@ export declare const components: {
         {
           accessKeyId: string;
           bucket: string;
-          endpoint?: string;
+          endpoint: string;
           key: string;
           onComplete?: string;
           provider: "r2" | "s3";

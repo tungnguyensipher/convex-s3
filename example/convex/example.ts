@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { components, internal } from "./_generated/api";
-import { ObjectStorage, ObjectStorageCallbacks } from "../../src/client";
+import { R2 as ObjectStorage, ObjectStorageCallbacks } from "../../src/client";
 import { DataModel } from "./_generated/dataModel";
 const storage = new ObjectStorage(components.objectStorage);
 

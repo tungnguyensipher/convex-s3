@@ -48,9 +48,7 @@ const detectProviderFromEnv = (): ObjectStorageProvider | null => {
   return null;
 };
 
-const parseConfig = (
-  config: Partial<ObjectStorageConfig> = {}
-): ObjectStorageConfig => {
+const validateConfig = (config: ObjectStorageConfig): ObjectStorageConfig => {
   const provider = config?.provider || detectProviderFromEnv() || "r2";
 
   const configVars: Record<string, string> = {
@@ -65,22 +63,8 @@ const parseConfig = (
     configVars.region = `S3_REGION`;
   }
 
-  const getEnvValue = (key: string) =>
-    process.env[`${provider.toUpperCase()}_${key}`];
-
-  const parsedConfig: ObjectStorageConfig = {
-    provider,
-    bucket: config.bucket || getEnvValue("BUCKET")!,
-    accessKeyId: config.accessKeyId || getEnvValue("ACCESS_KEY_ID")!,
-    secretAccessKey:
-      config.secretAccessKey || getEnvValue("SECRET_ACCESS_KEY")!,
-    region:
-      config.region || (provider === "s3" ? getEnvValue("REGION")! : "auto"),
-    endpoint: config.endpoint || getEnvValue("ENDPOINT"),
-  };
-
   const missingEnvVars = Object.keys(configVars).filter(
-    (key) => !parsedConfig[key as keyof ObjectStorageConfig]
+    (key) => !config[key as keyof ObjectStorageConfig]
   );
 
   if (missingEnvVars.length > 0) {
@@ -90,7 +74,7 @@ const parseConfig = (
     );
   }
 
-  return parsedConfig;
+  return config;
 };
 
 const isNode = Boolean(process.execPath);
@@ -134,7 +118,7 @@ type RunActionCtx = {
   runMutation: GenericMutationCtx<GenericDataModel>["runMutation"];
 };
 
-export class ObjectStorage {
+class ObjectStorage {
   public readonly config: ObjectStorageConfig;
   public readonly client: S3Client;
   /**
@@ -164,9 +148,9 @@ export class ObjectStorage {
    */
   constructor(
     public component: UseApi<typeof api>,
-    public options?: Partial<ObjectStorageConfig>
+    options: ObjectStorageConfig
   ) {
-    this.config = parseConfig(options);
+    this.config = validateConfig(options);
     this.client = createObjectStorageClient(this.config);
   }
   /**
@@ -495,6 +479,51 @@ export class ObjectStorage {
         },
       }),
     };
+  }
+}
+
+export class R2 extends ObjectStorage {
+  constructor(
+    component: UseApi<typeof api>,
+    public options: {
+      R2_BUCKET?: string;
+      R2_ENDPOINT?: string;
+      R2_ACCESS_KEY_ID?: string;
+      R2_SECRET_ACCESS_KEY?: string;
+    } = {}
+  ) {
+    super(component, {
+      provider: "r2",
+      bucket: options.R2_BUCKET || process.env.R2_BUCKET!,
+      endpoint: options.R2_ENDPOINT || process.env.R2_ENDPOINT!,
+      region: "auto",
+      accessKeyId: options.R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID!,
+      secretAccessKey:
+        options.R2_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY!,
+    });
+  }
+}
+
+export class S3 extends ObjectStorage {
+  constructor(
+    component: UseApi<typeof api>,
+    public options: {
+      S3_BUCKET?: string;
+      S3_REGION?: string;
+      S3_ENDPOINT?: string;
+      S3_ACCESS_KEY_ID?: string;
+      S3_SECRET_ACCESS_KEY?: string;
+    } = {}
+  ) {
+    super(component, {
+      provider: "s3",
+      bucket: options.S3_BUCKET || process.env.S3_BUCKET!,
+      region: options.S3_REGION || process.env.S3_REGION!,
+      endpoint: options.S3_ENDPOINT || process.env.S3_ENDPOINT!,
+      accessKeyId: options.S3_ACCESS_KEY_ID || process.env.S3_ACCESS_KEY_ID!,
+      secretAccessKey:
+        options.S3_SECRET_ACCESS_KEY || process.env.S3_SECRET_ACCESS_KEY!,
+    });
   }
 }
 

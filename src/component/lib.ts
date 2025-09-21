@@ -20,9 +20,33 @@ import { asyncMap } from "convex-helpers";
 import { paginator } from "convex-helpers/server/pagination";
 import { ActionRetrier } from "@convex-dev/action-retrier";
 import { ObjectStorageCallbacks } from "../client";
+import { ObjectStorageConfig } from "../shared";
 
 const DEFAULT_LIST_LIMIT = 100;
 const retrier = new ActionRetrier(components.actionRetrier);
+
+const generateObjectUrl = (
+  config: ObjectStorageConfig,
+  key: string
+): string => {
+  if (config.provider === "r2") {
+    const accountId = /\/{2}([^/.]+)\./.exec(config.endpoint!)?.[1] ?? "";
+    return `https://dash.cloudflare.com/${accountId}/r2/default/buckets/${config.bucket}/objects/${key}/details`;
+  } else {
+    return `https://${config.bucket}.console.aws.amazon.com/s3/object/${config.bucket}?prefix=${key}`;
+  }
+};
+
+const generateBucketLink = (
+  config: ObjectStorageConfig,
+  objectLink: string
+): string => {
+  if (config.provider === "r2") {
+    return objectLink.replace(/\/objects\/.*\/details$/, "");
+  } else {
+    return `https://${config.region}.console.aws.amazon.com/s3/buckets/${config.bucket}?region=${config.region}&tab=objects`;
+  }
+};
 
 const getUrl = async (client: S3Client, bucket: string, key: string) => {
   return await getSignedUrl(
@@ -80,7 +104,7 @@ export const getMetadata = query({
     return {
       ...withoutSystemFields(metadata),
       url: await getUrl(client, config.bucket, key),
-      bucketLink: metadata.link.replace(/\/objects\/.*\/details$/, ""),
+      bucketLink: generateBucketLink(config, metadata.link),
     };
   },
 });
@@ -113,7 +137,7 @@ export const listMetadata = query({
       page: await asyncMap(results.page, async (doc) => ({
         ...withoutSystemFields(doc),
         url: await getUrl(client, config.bucket, doc.key),
-        bucketLink: doc.link.replace(/\/objects\/.*$/, ""),
+        bucketLink: generateBucketLink(config, doc.link),
       })),
     };
   },
@@ -170,13 +194,7 @@ export const syncMetadata = action({
     });
     const response = await client.send(command);
 
-    let link: string;
-    if (config.provider === "r2") {
-      const accountId = /\/{2}([^/.]+)\./.exec(config.endpoint!)?.[1] ?? "";
-      link = `https://dash.cloudflare.com/${accountId}/r2/default/buckets/${config.bucket}/objects/${key}/details`;
-    } else {
-      link = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${key}`;
-    }
+    const link = generateObjectUrl(config, key);
     const { isNew } = await ctx.runMutation(api.lib.upsertMetadata, {
       key,
       lastModified: response.LastModified?.toISOString() ?? "",
@@ -226,7 +244,9 @@ export const deleteR2Object = action({
   handler: async (ctx, args) => {
     const { key, ...config } = args;
     const client = createObjectStorageClient(config);
-    await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
+    await client.send(
+      new DeleteObjectCommand({ Bucket: config.bucket, Key: key })
+    );
   },
 });
 
